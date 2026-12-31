@@ -36,16 +36,46 @@ HOST=127.0.0.1 PORT=8080 CODEX_CWD=/path/to/project CODEX_BIN=codex npm start
 
 本项目源码可以公开；运行中的服务默认没有鉴权，并监听 `0.0.0.0:3000`。任何能访问该端口的人都可以通过终端输入命令，使用运行服务的操作系统账户、服务器文件和已登录的 Codex CLI 权限。不要将服务直接暴露到公网。
 
-如需远程使用，请先通过 VPN、防火墙白名单或带鉴权的反向代理限制访问，并将服务配置为仅监听受保护的网络接口。systemd 示例来自特定服务器，包含本机路径、Node/Codex 安装位置和 `root` 运行配置；部署到其他环境前请按实际情况修改，生产环境建议使用权限受限的专用账户运行。
+如需远程使用，请先通过 VPN、防火墙白名单或带鉴权的反向代理限制访问，并将服务配置为仅监听受保护的网络接口。systemd 示例以 `root` 运行，因此连接者可使用 root 的系统权限和 Codex 登录状态；仅在可信环境中部署。
 
 ## systemd 开机自启动
 
-项目提供 `codex-ui.service`，按当前服务器配置使用 root 用户、`/data/codex-ui` 项目目录和 `/root/.nvm/versions/node/v24.14.1/bin` 下的 Node / Codex。部署到其他环境或升级 Node 后，先修改服务中的 `User`、`HOME`、`WorkingDirectory`、`PATH`、`CODEX_BIN` 和 `ExecStart`，并确保运行用户已完成 Codex 登录。
+项目提供通用的 `codex-ui.service` 示例。它以 `root` 运行，假设项目位于 root 家目录下的 `codex-ui` 目录，并通过系统 `PATH` 查找 Node.js 和 Codex CLI。部署前请将项目放到对应目录，确保 root 可以运行 `node`、`codex` 且已完成 Codex 登录；如果安装位置不同，请调整服务中的 `WorkingDirectory` 和 `ExecStart`。
+
+服务单元内容如下，与仓库中的 `codex-ui.service` 一致：
+
+```ini
+[Unit]
+Description=Codex Web PTY
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=60
+StartLimitBurst=10
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=%h/codex-ui
+Environment=HOME=%h
+Environment=HOST=0.0.0.0
+Environment=PORT=3000
+EnvironmentFile=-/etc/default/codex-ui
+ExecStart=/usr/bin/env node %h/codex-ui/server.js
+Restart=on-failure
+RestartSec=5
+KillMode=control-group
+TimeoutStopSec=20
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
+```
 
 在运行 systemd 的服务器上执行（先停止占用 3000 端口的手动启动实例）：
 
 ```sh
-sudo install -m 644 /data/codex-ui/codex-ui.service /etc/systemd/system/codex-ui.service
+sudo install -m 644 ./codex-ui.service /etc/systemd/system/codex-ui.service
 sudo systemctl daemon-reload
 sudo systemctl enable --now codex-ui.service
 sudo systemctl status codex-ui.service --no-pager
