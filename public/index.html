@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Codex Web Terminal</title>
+  <link rel="stylesheet" href="/vendor/xterm.css">
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; width: 100%; height: 100%; background: #101318; color: #e2e8f0; font-family: system-ui, sans-serif; }
+    body { display: flex; flex-direction: column; height: 100dvh; overflow: hidden; }
+    header { display: flex; flex-shrink: 0; flex-wrap: wrap; align-items: center; gap: 12px; padding: 6px 18px; border-bottom: 1px solid #29313d; }
+    #directory-form { flex: 1 1 360px; align-items: center; gap: 8px; font-size: 13px; }
+    #cwd { flex: 1; min-width: 80px; padding: 7px 10px; border: 1px solid #465469; border-radius: 6px; background: #101318; color: inherit; }
+    strong { font-size: 15px; }
+    #status { flex: 1; color: #94a3b8; font-size: 13px; }
+    button { border: 1px solid #465469; border-radius: 6px; background: #202936; color: inherit; padding: 6px 12px; cursor: pointer; }
+    .terminal-frame { flex: 1; min-height: 0; overflow: hidden; padding: 10px 10px 0; }
+    #terminal { width: 100%; height: 100%; overflow: hidden; }
+    #keybar { display: block; flex-shrink: 0; padding: 4px max(6px, env(safe-area-inset-right)) max(4px, env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left)); border-top: 1px solid #29313d; }
+    .key-row { display: flex; gap: 5px; }
+    #keybar button { flex: 1; min-width: 0; min-height: 40px; padding: 4px; font-size: 13px; touch-action: none; user-select: none; -webkit-user-select: none; }
+    #keybar button[data-key] { display: flex; align-items: center; justify-content: center; }
+    .arrow-icon { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+    #keybar button[aria-pressed="true"] { background: #315d89; border-color: #75baff; }
+    #keybar #directory-toggle { flex: 0 0 auto; min-width: 52px; padding: 4px 12px; }
+    #directory-form { display: none; margin: 0; gap: 6px; }
+    #keybar.directory-open > .key-row { display: none; }
+    #directory-form button { flex: 0 0 auto; padding: 4px 10px; white-space: nowrap; }
+    #directory-form:not([hidden]) { display: flex; }
+    #directory-form[hidden] { display: none !important; }
+    #header-directory-toggle { display: none; }
+    @media (min-width: 641px) {
+      header { flex-wrap: nowrap; }
+      header strong { white-space: nowrap; }
+      header button, header #cwd { height: 28px; font-size: 12px; }
+      header button, header #directory-form button { padding: 3px 8px; }
+      header #cwd { padding: 3px 8px; }
+      #status { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      header #directory-form { flex: 0 1 480px; min-width: 0; }
+      header #cwd { width: 0; min-width: 0; }
+      #header-directory-toggle { display: inline-block; }
+      header.directory-open #header-directory-toggle { display: none; }
+      #keybar { display: none; }
+      #keybar > .key-row { display: none; }
+    }
+    @media (max-width: 640px) {
+      header { flex-shrink: 0; gap: 8px; padding: calc(2px + env(safe-area-inset-top)) 8px 2px; }
+      strong { font-size: 13px; white-space: nowrap; }
+      #status { min-width: 0; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      #directory-form { display: none; order: 4; flex-basis: 100%; gap: 6px; margin-bottom: 0; }
+      #directory-form label { display: none; }
+      #cwd { width: 0; font-size: 16px; min-height: 40px; }
+      #directory-form button { min-height: 40px; padding: 4px 8px; font-size: 12px; white-space: nowrap; }
+      .terminal-frame { padding: 4px max(4px, env(safe-area-inset-right)) 0 max(4px, env(safe-area-inset-left)); }
+    }
+    #terminal { overscroll-behavior: contain; }
+    #terminal .xterm-viewport { scrollbar-width: none; }
+    #terminal .xterm-viewport::-webkit-scrollbar { display: none; width: 0; height: 0; }
+    #terminal .xterm { touch-action: none; }
+  </style>
+</head>
+<body>
+  <header><strong>Codex CLI</strong><span id="status" role="status">正在连接…</span><button type="button" id="header-directory-toggle" aria-expanded="false" aria-controls="directory-form">切换</button></header>
+  <main class="terminal-frame"><div id="terminal"></div></main>
+  <nav id="keybar" aria-label="终端快捷键">
+    <div class="key-row">
+      <button type="button" data-key="up" aria-label="方向上"><svg class="arrow-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 10 6-6 6 6M12 4v16"/></svg></button>
+      <button type="button" data-key="down" aria-label="方向下"><svg class="arrow-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 14 6 6 6-6M12 4v16"/></svg></button>
+      <button type="button" data-key="left" aria-label="方向左"><svg class="arrow-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m10 6-6 6 6 6M4 12h16"/></svg></button>
+      <button type="button" data-key="right" aria-label="方向右"><svg class="arrow-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6 6 6-6 6M4 12h16"/></svg></button>
+      <button type="button" data-key="escape">Esc</button>
+      <button type="button" id="directory-toggle" aria-expanded="false" aria-controls="directory-form">切换</button>
+    </div>
+    <form id="directory-form" hidden><label for="cwd">工作目录</label><input id="cwd" aria-label="服务器工作目录" placeholder="服务器路径，例如 /data/project" autocomplete="off" spellcheck="false"><button type="submit">切换</button><button type="button" id="directory-back">返回</button></form>
+  </nav>
+  <script src="/vendor/xterm.js"></script>
+  <script src="/vendor/addon-fit.js"></script>
+  <script>
+    const terminal = new Terminal({ cursorBlink: true, fontSize: 14, fontFamily: 'Menlo, Consolas, monospace', scrollback: 5000, theme: { background: '#101318' } });
+    const fit = new FitAddon.FitAddon();
+    terminal.loadAddon(fit);
+    terminal.open(document.getElementById('terminal'));
+    const status = document.getElementById('status');
+    const directory = document.getElementById('cwd');
+    const directoryStorageKey = 'codex-web-pty:last-cwd';
+    try { directory.value = localStorage.getItem(directoryStorageKey) || ''; } catch { /* Storage may be disabled. */ }
+    const directoryPanel = document.getElementById('keybar');
+    const directoryToggle = document.getElementById('directory-toggle');
+    const headerDirectoryToggle = document.getElementById('header-directory-toggle');
+    const directoryForm = document.getElementById('directory-form');
+    const smallScreen = matchMedia('(max-width: 640px)');
+    function placeDirectoryForm() {
+      const focused = directoryForm.contains(document.activeElement) ? document.activeElement : null;
+      (smallScreen.matches ? directoryPanel : document.querySelector('header')).append(directoryForm);
+      focused?.focus();
+    }
+    smallScreen.addEventListener('change', placeDirectoryForm);
+    placeDirectoryForm();
+    function setDirectoryOpen(open) {
+      directoryForm.hidden = !open;
+      headerDirectoryToggle.closest('header').classList.toggle('directory-open', open);
+      directoryPanel.classList.toggle('directory-open', open);
+      directoryToggle.setAttribute('aria-expanded', String(open));
+      headerDirectoryToggle.setAttribute('aria-expanded', String(open));
+    }
+    directoryToggle.onclick = headerDirectoryToggle.onclick = () => {
+      const open = !directoryPanel.classList.contains('directory-open');
+      setDirectoryOpen(open);
+      if (open) directory.focus();
+    };
+    document.getElementById('directory-back').onclick = () => { setDirectoryOpen(false); terminal.focus(); };
+    let socket;
+    const send = (message) => {
+      if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
+    };
+    function connect() {
+      if (socket) { socket.onclose = null; socket.close(); }
+      terminal.reset();
+      fit.fit();
+      status.textContent = '正在连接…';
+      const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const params = new URLSearchParams({ cols: terminal.cols, rows: terminal.rows, cwd: directory.value.trim() });
+      const current = socket = new WebSocket(`${protocol}//${location.host}/ws?${params}`);
+      current.onopen = () => {
+        if (socket !== current) return;
+        status.textContent = '已连接';
+        send({ type: 'resize', cols: terminal.cols, rows: terminal.rows });
+        terminal.focus();
+      };
+      current.onmessage = (event) => {
+        if (socket !== current) return;
+        const message = JSON.parse(event.data);
+        if (message.type === 'ready') {
+          directory.value = message.cwd;
+          try { localStorage.setItem(directoryStorageKey, message.cwd); } catch { /* Keep working without persistent storage. */ }
+        }
+        if (message.type === 'output') terminal.write(message.data);
+        if (message.type === 'error') { terminal.writeln(`\r\n${message.message}`); status.textContent = '启动或运行失败'; }
+        if (message.type === 'exit') status.textContent = `进程已退出 (${message.exitCode})`;
+      };
+      current.onclose = () => {
+        if (socket === current && status.textContent === '已连接') status.textContent = '连接已断开';
+        else if (socket === current && status.textContent === '正在连接…') status.textContent = '连接失败';
+      };
+      current.onerror = () => { if (socket === current) status.textContent = '连接失败'; };
+    }
+    function input(data) { send({ type: 'input', data }); }
+    terminal.onData(input);
+    const keybar = document.getElementById('keybar');
+    const keySequences = { up: '\x1b[A', down: '\x1b[B', left: '\x1b[D', right: '\x1b[C', escape: '\x1b' };
+    let repeatDelay, repeatTimer;
+    function stopRepeat() { clearTimeout(repeatDelay); clearInterval(repeatTimer); }
+    function pressKey(key) {
+      let sequence = keySequences[key];
+      if (['up', 'down', 'left', 'right'].includes(key) && terminal.modes.applicationCursorKeysMode) sequence = sequence.replace('[', 'O');
+      input(sequence);
+    }
+    keybar.addEventListener('pointerdown', (event) => {
+      const button = event.target.closest('button');
+      if (!button) return;
+      event.preventDefault(); // Keep terminal focus and the existing keyboard state.
+      if (!button.dataset.key) return;
+      stopRepeat();
+      button.setPointerCapture(event.pointerId);
+      pressKey(button.dataset.key);
+      if (['up', 'down', 'left', 'right'].includes(button.dataset.key)) {
+        repeatDelay = setTimeout(() => { repeatTimer = setInterval(() => pressKey(button.dataset.key), 75); }, 350);
+      }
+    });
+    for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) keybar.addEventListener(name, stopRepeat);
+    window.addEventListener('blur', stopRepeat);
+    keybar.addEventListener('contextmenu', (event) => event.preventDefault());
+    keybar.addEventListener('click', (event) => {
+      const button = event.target.closest('button');
+      if (button?.dataset.key && event.detail === 0) pressKey(button.dataset.key);
+    });
+    terminal.onResize(({ cols, rows }) => send({ type: 'resize', cols, rows }));
+    // Feed touch scrolling through the same path as a physical mouse wheel.
+    const screen = document.querySelector('#terminal .xterm-screen');
+    const touchSurface = terminal.element;
+    let drag = null;
+    let suppressClickUntil = 0;
+    let scrollFrame = 0;
+    let pendingPixels = 0;
+    let velocity = 0;
+    let lastFrame = 0;
+    let wheelX = 0, wheelY = 0;
+    const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+    function stopScroll() {
+      cancelAnimationFrame(scrollFrame);
+      scrollFrame = 0;
+      pendingPixels = velocity = 0;
+    }
+    function animateScroll(now) {
+      scrollFrame = 0;
+      const dt = Math.min(now - lastFrame, 32);
+      lastFrame = now;
+      if (!drag && Math.abs(velocity) > 0.015) {
+        pendingPixels += velocity * dt;
+        velocity *= Math.exp(-dt / 180);
+      }
+      const rowHeight = screen.getBoundingClientRect().height / terminal.rows;
+      if (!rowHeight) { stopScroll(); return; }
+      const lines = Math.max(-4, Math.min(4, Math.trunc(pendingPixels / rowHeight)));
+      for (let i = 0; i < Math.abs(lines); i++) {
+        screen.dispatchEvent(new WheelEvent('wheel', {
+          bubbles: true, cancelable: true,
+          deltaY: Math.sign(lines), deltaMode: WheelEvent.DOM_DELTA_LINE,
+          clientX: wheelX, clientY: wheelY
+        }));
+      }
+      pendingPixels -= lines * rowHeight;
+      if (Math.abs(pendingPixels) >= rowHeight || (!drag && Math.abs(velocity) > 0.015)) {
+        scrollFrame = requestAnimationFrame(animateScroll);
+      }
+    }
+    function scheduleScroll() {
+      if (!scrollFrame) { lastFrame = performance.now(); scrollFrame = requestAnimationFrame(animateScroll); }
+    }
+    touchSurface.addEventListener('touchstart', (event) => {
+      event.stopPropagation();
+      stopScroll();
+      if (event.touches.length !== 1) { drag = null; return; }
+      const touch = event.touches[0];
+      drag = { id: touch.identifier, x: touch.clientX, y: touch.clientY, lastY: touch.clientY, lastTime: performance.now(), scrolling: false };
+    }, { passive: true, capture: true });
+    touchSurface.addEventListener('touchmove', (event) => {
+      event.stopPropagation();
+      if (!drag || event.touches.length !== 1) return;
+      const touch = Array.from(event.touches).find((item) => item.identifier === drag.id);
+      if (!touch) return;
+      if (!drag.scrolling) {
+        const dy = Math.abs(touch.clientY - drag.y);
+        if (dy < 8 || dy < Math.abs(touch.clientX - drag.x)) return;
+        drag.scrolling = true;
+      }
+      event.preventDefault();
+      const now = performance.now();
+      const dy = drag.lastY - touch.clientY;
+      const elapsed = Math.max(8, now - drag.lastTime);
+      velocity = Math.max(-2.5, Math.min(2.5, velocity * 0.35 + dy / elapsed * 0.65));
+      pendingPixels += dy;
+      wheelX = touch.clientX;
+      wheelY = touch.clientY;
+      drag.lastY = touch.clientY;
+      drag.lastTime = now;
+      scheduleScroll();
+    }, { passive: false, capture: true });
+    const endDrag = (event) => {
+      if (drag?.scrolling) {
+        suppressClickUntil = Date.now() + 500;
+        if (event.type === 'touchcancel' || reducedMotion.matches || performance.now() - drag.lastTime > 80) velocity = 0;
+      } else velocity = 0;
+      drag = null;
+      scheduleScroll();
+    };
+    touchSurface.addEventListener('touchend', endDrag, { passive: true });
+    touchSurface.addEventListener('touchcancel', endDrag, { passive: true });
+    touchSurface.addEventListener('wheel', (event) => { if (event.isTrusted) stopScroll(); }, { passive: true });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) { drag = null; stopScroll(); } });
+    touchSurface.addEventListener('click', (event) => {
+      if (Date.now() < suppressClickUntil) { event.preventDefault(); event.stopImmediatePropagation(); }
+    }, true);
+    new ResizeObserver(() => fit.fit()).observe(document.getElementById('terminal'));
+    document.getElementById('directory-form').onsubmit = (event) => { event.preventDefault(); setDirectoryOpen(false); connect(); };
+    const updateViewport = () => { document.body.style.height = `${window.visualViewport?.height || window.innerHeight}px`; };
+    window.visualViewport?.addEventListener('resize', updateViewport);
+    window.addEventListener('resize', updateViewport);
+    updateViewport();
+    window.addEventListener('beforeunload', () => socket?.close());
+    connect();
+  </script>
+</body>
+</html>

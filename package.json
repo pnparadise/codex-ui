@@ -1,0 +1,14 @@
+{
+  "name": "codex-web-pty",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Run Codex CLI in a browser terminal without authentication",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "@xterm/addon-fit": "^0.10.0",
+    "@xterm/xterm": "^5.5.0",
+    "node-pty": "^1.1.0",
+    "ws": "^8.18.3"
+  }
+}
